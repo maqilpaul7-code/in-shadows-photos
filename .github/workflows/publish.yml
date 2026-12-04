@@ -1,0 +1,116 @@
+name: publish-photos
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: publish-photos
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download photo zip
+        run: |
+          curl -fL --retry 5 --retry-all-errors --retry-delay 3 \
+            -A "Mozilla/5.0" \
+            -o in-shadows-photos.zip \
+            "https://tmpfiles.org/dl/1796347884.540630e8a5b7fae4/wqAc96YY4t3l/in-shadows-photos.zip"
+          python3 - << 'PY'
+          import os, zipfile
+          p = "in-shadows-photos.zip"
+          size = os.path.getsize(p)
+          print("size", size)
+          assert size == 3866706, size
+          z = zipfile.ZipFile(p)
+          names = z.namelist()
+          expect = [
+            "hoodie.jpg", "jacket-back.jpg", "jacket-front.jpg", "longsleeve.jpg",
+            "editorial.jpg", "hardware.jpg", "label.jpg", "materials.jpg",
+          ]
+          assert names == expect, names
+          assert z.testzip() is None
+          print("zip ok")
+          PY
+
+      - name: Write download page
+        run: |
+          cat > index.html << 'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>In Shadows — photos</title>
+          <link rel="preconnect" href="https://fonts.googleapis.com">
+          <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+          <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600&family=UnifrakturMaguntia&display=swap" rel="stylesheet">
+          <style>
+            :root { --ink:#eceae6; --paper:#090909; --silver:#c8c6c2; --blood:#7c1e24; --line:#2a2a2a; }
+            * { box-sizing: border-box; }
+            html, body { margin: 0; background: var(--paper); color: var(--ink); }
+            body { min-height: 100vh; font-family: Montserrat, sans-serif; display: flex; align-items: center; justify-content: center; padding: 40px 20px; }
+            main { width: min(480px, 100%); }
+            .kicker { margin: 0 0 14px; font-size: 11px; letter-spacing: .28em; text-transform: uppercase; color: var(--silver); }
+            h1 { margin: 0; font-family: UnifrakturMaguntia, serif; font-weight: 400; font-size: clamp(52px, 12vw, 76px); line-height: .95; }
+            p { margin: 16px 0 0; color: var(--silver); font-size: 14px; line-height: 1.6; }
+            a.dl { display: inline-block; margin-top: 28px; background: var(--blood); color: var(--ink); text-decoration: none; padding: 16px 22px; letter-spacing: .18em; font-size: 12px; font-weight: 600; }
+            a.dl:hover { background: #9a2830; }
+            ul { list-style: none; padding: 0; margin: 32px 0 0; }
+            li { border-top: 1px solid var(--line); padding: 11px 0; font-size: 13px; letter-spacing: .08em; color: var(--silver); }
+            li:last-child { border-bottom: 1px solid var(--line); }
+          </style>
+          </head>
+          <body>
+          <main>
+            <p class="kicker">In Shadows</p>
+            <h1>Fear Nothing</h1>
+            <p>Eight photos in one zip. Hoodie, denim, longsleeve, hardware, label.</p>
+            <a class="dl" href="in-shadows-photos.zip" download>Download the zip</a>
+            <ul>
+              <li>hoodie.jpg</li>
+              <li>jacket-back.jpg</li>
+              <li>jacket-front.jpg</li>
+              <li>longsleeve.jpg</li>
+              <li>editorial.jpg</li>
+              <li>hardware.jpg</li>
+              <li>label.jpg</li>
+              <li>materials.jpg</li>
+            </ul>
+          </main>
+          </body>
+          </html>
+          EOF
+
+      - name: Commit the zip
+        run: |
+          git config user.name "maqilpaul7-code"
+          git config user.email "285527707+maqilpaul7-code@users.noreply.github.com"
+          git rm -f bin-test.bin || true
+          git add in-shadows-photos.zip index.html
+          if git diff --cached --quiet; then
+            echo "nothing new"
+          else
+            git commit -m "Add In Shadows photo zip"
+            git push
+          fi
+
+      - name: Stage pages
+        run: |
+          rm -rf _site
+          mkdir _site
+          cp index.html in-shadows-photos.zip _site/
+
+      - name: Upload pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
